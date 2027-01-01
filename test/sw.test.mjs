@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { PHOTOS } from '../photos.js';
 
 const file = name => new URL('../' + name, import.meta.url);
 
@@ -16,5 +17,6 @@ test('service worker stores every file the page needs, and keeps caches of other
   const used = ['index.html', 'style.css', 'app.js', 'store.js'].flatMap(f => [...readFileSync(file(f), 'utf8').matchAll(/(?:src="|href="|from '\.\/|url\()([\w-]+\.(?:js|css|webp|woff2))/g)].map(m => m[1]));
   assert.ok(used.length > 6);
   for (const name of used) assert.ok(stored.includes(name), name);
+  for (const name of PHOTOS) assert.ok(stored.includes(`img/${name}.webp`), name);
   assert.deepEqual(deleted, ['rc-v0']);
 });

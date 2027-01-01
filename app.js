@@ -1,4 +1,5 @@
 import { CATEGORIES, KINDS, WEEKDAYS, WEEKS, byTime, copyPlan, describe, due, emptyDays, hhmm, onlyNew, today, weekdayOf } from './schedule.js';
+import { photosFor } from './photos.js';
 import * as store from './store.js';
 
 const $ = q => document.querySelector(q);
@@ -22,17 +23,18 @@ const viewed = () => new Date(Date.parse(today()) + ahead * 864e5).toISOString()
 const dateText = day => new Date(day).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
 // Between midnight and 07:00 the list is still the one of the day before
 const nightNote = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10) !== today() ? '<p class="note">Night shift. New list at 07:00.</p>' : '';
+const photo = name => `style="--photo:url(img/${name}.webp)"`;
 const percent = (done, all) => Math.round(done / all * 100);
 
 function home() {
-  const ticks = store.ticks(), day = today(), first = store.locations()[0];
+  const ticks = store.ticks(), day = today(), first = store.locations()[0], photos = photosFor(store.locations());
   const cards = store.locations().map(l => {
     const list = inLocation(l.id).filter(r => due(r, day)), done = list.filter(r => ticks.has(r.id)).length, p = percent(done, list.length);
-    return `<li><a id="l-${l.id}" class="card" href="#${l.id}"><b>${esc(l.name)}</b>${list.length
+    return `<li><a id="l-${l.id}" class="card" ${photo(photos.get(l.id).card)} href="#${l.id}"><b>${esc(l.name)}</b>${list.length
       ? `<span>${done} / ${list.length} Done</span><span class="meter"><i><i style="width:${p}%"></i></i>${p}%</span>` : '<span>No task today</span>'}</a></li>`;
   }).join('');
   return `${bar('<p>Routine Checklist</p>', '../TermXmaster/#open', 'Main Menu')}
-<div class="hero tower">${icon('list')}<div><h1>Routine Checklist</h1><p>Operations · Maintenance · Compliance</p></div></div>
+<div class="hero main-hero" ${photo('home')}>${icon('list')}<div><h1>Routine Checklist</h1><p>Operations · Maintenance · Compliance</p></div></div>
 <p class="pill">${icon('date')}${dateText(day)}</p>${nightNote()}
 ${store.loaded() ? `<ul class="cards">${cards}<li><button id="new-l" class="card add" data-do="location">${icon('plus')}<b>Add Location</b></button></li></ul>` : ''}
 <nav><a href="#" aria-current="page">${icon('list')}Checklist</a>${first ? `<a id="template" href="#${first.id}/edit">${icon('layers')}Template</a>` : ''}</nav>`;
@@ -44,7 +46,7 @@ function checklist(l) {
   const rows = list.map(r => `<label class="task"><input id="t-${r.id}" type="checkbox" data-tick="${r.id}" ${ticks.has(r.id) ? 'checked' : ''} ${ahead ? 'disabled' : ''}><span><b>${esc(r.name)}</b>
 <small><em>${CATEGORIES[r.category]}</em>${KINDS[r.kind] ?? ''}${hhmm(r) ? `<span>${icon('clock')}${hhmm(r)}</span>` : ''}</small></span></label>`).join('');
   return `${bar('<p>Routine Checklist</p>', '#', 'Locations')}
-<div class="hero tanks">${icon('pin')}<div><h1>${esc(l.name)}</h1><p>Daily Routine Checklist</p></div></div>
+<div class="hero" ${photo(photosFor(store.locations()).get(l.id).top)}>${icon('pin')}<div><h1>${esc(l.name)}</h1><p>Daily Routine Checklist</p></div></div>
 <div class="days"><button id="prev" data-do="day" data-by="-1" aria-label="Previous day" ${ahead ? '' : 'disabled'}>${icon('prev')}</button><p class="pill">${dateText(day)}</p><button id="next" data-do="day" data-by="1" aria-label="Next day">${icon('next')}</button></div>
 ${ahead ? '<p class="note">Coming day. Tasks can be ticked from 07:00 on that day.</p>' : nightNote()}
 ${list.length ? `<div class="sum"><div class="ring" style="--p:${p}%"><b>${p}%</b></div><p><b>${done} / ${list.length}</b>Completed</p><p><b>${list.length - done}</b>Pending</p></div>${rows}`
