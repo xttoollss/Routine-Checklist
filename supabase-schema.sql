@@ -1,4 +1,4 @@
--- Routine Checklist. Run once in the Supabase SQL editor of the TermX project. Safe to run again.
+-- Routine Checklist. Run in the Supabase SQL editor of the TermX project. Safe to run again.
 -- Only adds tables that start with rc_. Uses public.is_member() from the Daily Report.
 
 create table if not exists public.rc_locations(
@@ -23,6 +23,9 @@ create table if not exists public.rc_reminders(
     then weekday is null and month_week is null
     when category = 'monthly' then weekday is not null and month_week is not null
     else weekday is not null and month_day is null and month_week is null end));
+-- category is the schedule type (daily, weekly, monthly). kind is the category shown in the form.
+alter table public.rc_reminders add column if not exists kind text not null default 'operation' check(kind in('operation','maintenance','compliance'));
+alter table public.rc_reminders add column if not exists task_time time;
 create index if not exists rc_reminders_location on public.rc_reminders(location_id);
 
 -- The ticks of today only

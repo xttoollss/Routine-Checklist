@@ -1,4 +1,4 @@
-const C='rc-v1',F=['./','index.html','style.css','app.js','store.js','schedule.js','config.js','logo.webp','krona-one.woff2'],CDN='https://cdn.jsdelivr.net';
+const C='rc-v1',F=['./','index.html','style.css','app.js','store.js','schedule.js','config.js','logo.webp','tower.webp','tanks.webp','site.webp','krona-one.woff2'],CDN='https://cdn.jsdelivr.net';
 self.addEventListener('install',e=>{self.skipWaiting();e.waitUntil(caches.open(C).then(c=>c.addAll(F)))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('rc-')&&x!==C).map(x=>caches.delete(x)))));self.clients.claim()});
 const stored=r=>caches.open(C).then(c=>c.match(r));

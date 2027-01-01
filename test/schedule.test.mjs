@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { copyPlan, describe, due, emptyDays, today, weekdayOf } from '../schedule.js';
+import { byTime, copyPlan, describe, hhmm, due, emptyDays, today, weekdayOf } from '../schedule.js';
 
 const daysOf = (r, month, last) => Array.from({ length: last }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`).filter(d => due({ active: true, ...r }, d)).map(d => +d.slice(8));
 const at = s => today(Date.parse(s + '+08:00'));
@@ -46,6 +46,7 @@ test('describe', () => {
   assert.equal(describe({ category: 'daily', weekday: 1 }), 'Monday');
   assert.equal(describe({ category: 'monthly', month_day: 15 }), 'Day 15 of the month');
   assert.equal(describe({ category: 'monthly', month_week: -1, weekday: 5 }), 'Last Friday of the month');
+  assert.equal(describe({ category: 'monthly', month_week: 2, weekday: 1 }), '2nd Monday of the month');
 });
 
 test('empty weekdays ignore inactive and monthly reminders', () => {
@@ -64,4 +65,17 @@ test('copy plan skips what is already there and makes independent custom reminde
   assert.ok(all.add.every(r => !('protected' in r) && !['1', '2', '3', '4'].includes(r.id)));
   assert.deepEqual(copyPlan([a, b, c], 'A', 'B', '2').add.map(r => r.name), ['Roof']);
   assert.deepEqual(copyPlan([a, b, c], 'A', 'B', 'monthly').add.map(r => r.name), ['Valve']);
+});
+
+test('the same task at another time is another reminder, and copies keep time and category', () => {
+  const a = { id: '1', location_id: 'A', name: 'Pump', category: 'daily', kind: 'maintenance', weekday: 1, task_time: '08:00:00', active: true };
+  const r = [a, { ...a, id: '2', task_time: '16:00:00' }, { ...a, id: '3', location_id: 'B', task_time: '08:00' }];
+  const plan = copyPlan(r, 'A', 'B', 'all');
+  assert.equal(plan.skipped, 1);
+  assert.deepEqual(plan.add.map(x => [hhmm(x), x.kind]), [['16:00', 'maintenance']]);
+});
+
+test('tasks follow the shift: 07:00 first, after midnight later, no time last', () => {
+  const t = ['02:00:00', null, '07:00:00', '23:30:00', '06:59:00'].map(task_time => ({ task_time, category: 'daily' }));
+  assert.deepEqual(t.sort(byTime).map(hhmm), ['07:00', '23:30', '02:00', '06:59', '']);
 });

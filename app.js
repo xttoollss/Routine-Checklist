@@ -1,4 +1,4 @@
-import { CATEGORIES, WEEKDAYS, WEEKS, copyPlan, describe, due, emptyDays, onlyNew, today, weekdayOf } from './schedule.js';
+import { CATEGORIES, KINDS, WEEKDAYS, WEEKS, byTime, copyPlan, describe, due, emptyDays, hhmm, onlyNew, today, weekdayOf } from './schedule.js';
 import * as store from './store.js';
 
 const $ = q => document.querySelector(q);
@@ -7,55 +7,74 @@ const clean = s => s.trim().replace(/\s+/g, ' ');
 const inLocation = id => store.reminders().filter(r => r.location_id === id);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const options = (list, now) => list.map(([v, t]) => `<option value="${v}" ${String(v) === String(now) ? 'selected' : ''}>${esc(t)}</option>`).join('');
+const ICONS = {
+  back: 'M20 12H4M10 6l-6 6 6 6', next: 'M9 5l7 7-7 7', prev: 'M15 5l-7 7 7 7', plus: 'M12 5v14M5 12h14',
+  list: 'M8 5H5v16h14V5h-3M8 3h8v4H8zM8 14l3 3 5-6', layers: 'M12 3 3 8l9 5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5',
+  date: 'M4 5h16v15H4zM4 9.5h16M8.5 3v4M15.5 3v4M9 14.5l2 2 4-4', clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2',
+  pin: 'M12 21c5-6 7-8.5 7-11.5a7 7 0 0 0-14 0C5 12.5 7 15 12 21M12 7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5', copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+};
+const icon = name => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+const bar = (title, href, label) => `<header><a class="back" href="${href}" aria-label="${esc(label)}">${icon('back')}</a>${title}</header>`;
 
 // ---------- Screens ----------
-function dateLine() {
-  const day = today(), shown = new Date(day).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
-  // Between midnight and 07:00 the list is still the one of the day before
-  const night = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10) !== day;
-  return `<p class="date">${shown}${night ? '<small>Night shift. New list at 07:00.</small>' : ''}</p>`;
-}
+let ahead = 0; // days after today, set by the arrows
+const viewed = () => new Date(Date.parse(today()) + ahead * 864e5).toISOString().slice(0, 10);
+const dateText = day => new Date(day).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+// Between midnight and 07:00 the list is still the one of the day before
+const nightNote = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10) !== today() ? '<p class="note">Night shift. New list at 07:00.</p>' : '';
+const percent = (done, all) => Math.round(done / all * 100);
 
 function home() {
-  const ticks = store.ticks(), day = today();
+  const ticks = store.ticks(), day = today(), first = store.locations()[0];
   const cards = store.locations().map(l => {
-    const list = inLocation(l.id).filter(r => due(r, day)), done = list.filter(r => ticks.has(r.id)).length;
+    const list = inLocation(l.id).filter(r => due(r, day)), done = list.filter(r => ticks.has(r.id)).length, p = percent(done, list.length);
     return `<li><a id="l-${l.id}" class="card" href="#${l.id}"><b>${esc(l.name)}</b>${list.length
-      ? `<span class="${done === list.length ? 'full' : ''}"><strong>${done}/${list.length}</strong> done</span>` : '<span>No task today</span>'}</a></li>`;
+      ? `<span>${done} / ${list.length} Done</span><span class="meter"><i><i style="width:${p}%"></i></i>${p}%</span>` : '<span>No task today</span>'}</a></li>`;
   }).join('');
-  return `<a class="back" href="../TermXmaster/#open">Main Menu</a><h1>Routine Checklist</h1>${dateLine()}
-<ul class="cards">${cards}</ul>${store.loaded() ? `${cards ? '' : '<p class="empty">No location yet. Add the first one.</p>'}<button id="new-l" data-do="location">+ Location</button>` : ''}`;
+  return `${bar('<p>Routine Checklist</p>', '../TermXmaster/#open', 'Main Menu')}
+<div class="hero tower">${icon('list')}<div><h1>Routine Checklist</h1><p>Operations · Maintenance · Compliance</p></div></div>
+<p class="pill">${icon('date')}${dateText(day)}</p>${nightNote()}
+${store.loaded() ? `<ul class="cards">${cards}<li><button id="new-l" class="card add" data-do="location">${icon('plus')}<b>Add Location</b></button></li></ul>` : ''}
+<nav><a href="#" aria-current="page">${icon('list')}Checklist</a>${first ? `<a id="template" href="#${first.id}/edit">${icon('layers')}Template</a>` : ''}</nav>`;
 }
 
 function checklist(l) {
-  const ticks = store.ticks(), list = inLocation(l.id).filter(r => due(r, today()));
-  const groups = Object.entries(CATEGORIES).map(([c, name]) => {
-    const rows = list.filter(r => r.category === c);
-    return rows.length ? `<section><h2>${name} task</h2>${rows.map(r =>
-      `<label class="task"><input id="t-${r.id}" type="checkbox" data-tick="${r.id}" ${ticks.has(r.id) ? 'checked' : ''}><span>${esc(r.name)}</span></label>`).join('')}</section>` : '';
-  }).join('');
-  return `<a class="back" href="#">Locations</a><h1>${esc(l.name)}</h1>${dateLine()}
-${groups || `<p class="empty">No task for ${WEEKDAYS[weekdayOf(today()) - 1]}. Add one in the schedule.</p>`}
-<a id="edit" class="button" href="#${l.id}/edit">Edit schedule</a>`;
+  const day = viewed(), ticks = ahead ? new Set() : store.ticks(), list = inLocation(l.id).filter(r => due(r, day)).sort(byTime);
+  const done = list.filter(r => ticks.has(r.id)).length, p = percent(done, list.length);
+  const rows = list.map(r => `<label class="task"><input id="t-${r.id}" type="checkbox" data-tick="${r.id}" ${ticks.has(r.id) ? 'checked' : ''} ${ahead ? 'disabled' : ''}><span><b>${esc(r.name)}</b>
+<small><em>${CATEGORIES[r.category]}</em>${KINDS[r.kind] ?? ''}${hhmm(r) ? `<span>${icon('clock')}${hhmm(r)}</span>` : ''}</small></span></label>`).join('');
+  return `${bar('<p>Routine Checklist</p>', '#', 'Locations')}
+<div class="hero tanks">${icon('pin')}<div><h1>${esc(l.name)}</h1><p>Daily Routine Checklist</p></div></div>
+<div class="days"><button id="prev" data-do="day" data-by="-1" aria-label="Previous day" ${ahead ? '' : 'disabled'}>${icon('prev')}</button><p class="pill">${dateText(day)}</p><button id="next" data-do="day" data-by="1" aria-label="Next day">${icon('next')}</button></div>
+${ahead ? '<p class="note">Coming day. Tasks can be ticked from 07:00 on that day.</p>' : nightNote()}
+${list.length ? `<div class="sum"><div class="ring" style="--p:${p}%"><b>${p}%</b></div><p><b>${done} / ${list.length}</b>Completed</p><p><b>${list.length - done}</b>Pending</p></div>${rows}`
+    : `<p class="empty">No task for ${WEEKDAYS[weekdayOf(day) - 1]}. Tap + to add one.</p>`}
+<a id="edit" class="text" href="#${l.id}/edit">Edit schedule</a>
+<button id="fab" data-do="add" data-day="${weekdayOf(day)}" aria-label="Add reminder">${icon('plus')}</button>`;
 }
 
-function schedule(l) {
-  const all = inLocation(l.id), empty = emptyDays(all);
-  const row = r => `<li><button id="r-${r.id}" class="row ${r.active ? '' : 'off'}" data-do="edit" data-id="${r.id}"><span>${esc(r.name)}</span><small>${
-    [r.category === 'monthly' ? describe(r) : CATEGORIES[r.category], !r.active && 'Inactive', r.protected && 'Protected'].filter(Boolean).join(' · ')}</small></button></li>`;
-  const part = (title, rows, day, warn) => `<section><div class="head"><h2>${title}</h2><button id="a-${day}" class="link" data-do="add" data-day="${day}" aria-label="Add reminder, ${title}">+ Add</button></div>${
-    rows.length ? `<ul class="rows">${rows.map(row).join('')}</ul>` : ''}${warn ? '<p class="warn">No task on this day</p>' : ''}</section>`;
-  return `<a class="back" href="#${l.id}">${esc(l.name)}</a><h1>Schedule</h1>
-<p class="date">${empty.length === 7 ? 'Empty. Tap + Add on a day to start.' : empty.length ? `${plural(empty.length, 'day')} without a task` : 'Every day has a task'}</p>
-<div class="tools">${store.locations().length > 1 ? '<button id="copy" data-do="copy">Copy from another location</button>' : ''}<button id="rename" data-do="location" data-id="${l.id}">Rename or delete location</button></div>
-${WEEKDAYS.map((d, i) => part(d, all.filter(r => r.category !== 'monthly' && r.weekday === i + 1), i + 1, empty.includes(d))).join('')}
-${part('Monthly', all.filter(r => r.category === 'monthly'), 'monthly')}`;
+const reminderRow = r => `<li><button id="r-${r.id}" class="line ${r.active ? '' : 'off'}" data-do="edit" data-id="${r.id}"><span><b>${esc(r.name)}</b><small>${
+  [r.category === 'monthly' && describe(r), KINDS[r.kind], hhmm(r), !r.active && 'Inactive', r.protected && 'Protected'].filter(Boolean).join(' · ')}</small></span>${icon('next')}</button></li>`;
+
+function schedule(l, tab, day) {
+  const all = inLocation(l.id), mine = all.filter(r => r.category === tab).sort(byTime), empty = emptyDays(all), on = d => mine.filter(r => r.weekday === d);
+  const add = d => `<button id="add" class="big" data-do="add" data-category="${tab}" data-day="${d ?? ''}">${icon('plus')}Add Reminder</button>`;
+  const lines = rows => rows.length ? `<ul class="lines">${rows.map(reminderRow).join('')}</ul>` : '<p class="empty">No reminder here yet.</p>';
+  if (day) return `${bar(`<h1>${WEEKDAYS[day - 1]}</h1>`, `#${l.id}/edit/${tab}`, 'Schedule')}<p class="note">${esc(l.name)} · ${CATEGORIES[tab]}</p>${lines(on(day))}${add(day)}`;
+  return `${bar('<h1>Schedule Management</h1>', '#', 'Locations')}
+<label class="pin">${icon('pin')}<select id="where" aria-label="Location">${options(store.locations().map(x => [x.id, x.name]), l.id)}</select></label>
+<div class="seg">${Object.entries(CATEGORIES).map(([c, t]) => `<a id="tab-${c}" href="#${l.id}/edit/${c}" ${c === tab ? 'aria-current="true"' : ''}>${t}</a>`).join('')}</div>
+${tab === 'monthly' ? lines(mine) : `<ul class="lines">${WEEKDAYS.map((d, i) => { const n = on(i + 1).filter(r => r.active).length;
+    return `<li><a id="d-${i + 1}" class="line" href="#${l.id}/edit/${tab}/${i + 1}">${icon('date')}<span><b>${d}</b></span><span class="${empty.includes(d) ? 'warn' : ''}">${empty.includes(d) ? 'No task' : plural(n, 'Task')}</span>${icon('next')}</a></li>`; }).join('')}</ul>`}
+${tab !== 'monthly' && empty.length ? `<p class="note">${plural(empty.length, 'day')} without a daily or weekly task</p>` : ''}
+${add()}
+<div class="tools">${store.locations().length > 1 ? `<button id="copy" data-do="copy">${icon('copy')}Copy Schedule</button>` : ''}<button id="rename" data-do="location" data-id="${l.id}">Edit Location</button></div>`;
 }
 
-const route = () => { const [id, edit] = location.hash.slice(1).split('/'); return { l: store.locations().find(l => l.id === id), edit }; };
+const route = () => { const [id, edit, tab, day] = location.hash.slice(1).split('/'); return { l: store.locations().find(l => l.id === id), edit, tab: CATEGORIES[tab] ? tab : 'daily', day: +day }; };
 let shown = '';
 function render() {
-  const { l, edit } = route(), html = l ? edit ? schedule(l) : checklist(l) : home();
+  const { l, edit, tab, day } = route(), html = l ? edit ? schedule(l, tab, WEEKDAYS[day - 1] && day) : checklist(l) : home();
   if (html !== shown) {
     const focus = document.activeElement?.id;
     $('#app').innerHTML = shown = html;
@@ -71,7 +90,7 @@ function render() {
 const dialog = $('#dialog');
 let submit, press;
 function open(title, body, buttons, onSubmit, onPress) {
-  dialog.innerHTML = `<form method="dialog" novalidate><h2 id="dt">${title}</h2>${body}<p class="error" role="alert"></p><div class="buttons">${buttons}<button type="button" data-do="close">Cancel</button></div></form>`;
+  dialog.innerHTML = `<form method="dialog" novalidate><header><button type="button" class="back" data-do="close" aria-label="Back">${icon('back')}</button><h2 id="dt">${title}</h2></header>${body}<p class="error" role="alert"></p><div class="buttons"><button type="button" data-do="close">Cancel</button>${buttons}</div></form>`;
   submit = onSubmit;
   press = onPress;
   if (!dialog.open) dialog.showModal();
@@ -107,18 +126,20 @@ function locationDialog(l) {
 function reminderDialog(locationId, r, isNew) {
   const ids = {}, idFor = k => ids[k] ??= crypto.randomUUID();
   const choice = (type, name, list, on) => list.map(([v, t]) => `<label class="chip"><input type="${type}" name="${name}" value="${v}" ${on === v ? 'checked' : ''}><span>${t}</span></label>`).join('');
-  open(isNew ? 'New reminder' : 'Edit reminder', `<label class="field">Name<input name="name" maxlength="120" value="${esc(r.name)}" placeholder="Task and equipment" autocomplete="off"></label>
-<fieldset><legend>Category</legend>${choice('radio', 'category', Object.entries(CATEGORIES), r.category)}</fieldset>
+  const by = (v, title, body) => `<div class="box"><label class="radio"><input type="radio" name="by" value="${v}" ${(r.month_week ? 'week' : 'date') === v ? 'checked' : ''}><span>${title}</span></label>${body}</div>`;
+  open(isNew ? 'Add Reminder' : 'Edit Reminder', `<label class="field"><span>Task Title <i>*</i></span><input name="name" maxlength="120" value="${esc(r.name)}" placeholder="Task and equipment" autocomplete="off"></label>
+<div class="pair"><label class="field">Category<select name="kind">${options(Object.entries(KINDS), r.kind)}</select></label><label class="field">Time (Optional)<input type="time" name="time" value="${hhmm(r)}"></label></div>
+<label class="switch"><span>Status</span><input type="checkbox" role="switch" name="active" aria-label="Active" ${r.active ? 'checked' : ''}><span class="state"></span></label>
+<fieldset><legend>Schedule Type</legend><div class="seg">${choice('radio', 'category', Object.entries(CATEGORIES), r.category)}</div></fieldset>
 <fieldset data-for="week"><legend>${isNew ? 'Days' : 'Day'}</legend>${choice(isNew ? 'checkbox' : 'radio', 'weekday', WEEKDAYS.map((d, i) => [i + 1, d.slice(0, 3)]), r.weekday)}${isNew ? '<button type="button" class="link" data-do="every">Every day</button>' : ''}</fieldset>
-<fieldset data-for="month"><legend>Every month on</legend>${choice('radio', 'by', [['date', 'A date'], ['week', 'A weekday']], r.month_week ? 'week' : 'date')}
-<label class="field" data-by="date">Date<select name="month_day">${options(Array.from({ length: 31 }, (_, i) => [i + 1, i < 28 ? i + 1 : `${i + 1} (or last day of the month)`]), r.month_day)}</select></label>
-<div class="pair" data-by="week"><label class="field">Week<select name="month_week">${options([1, 2, 3, 4, -1].map(w => [w, WEEKS[w]]), r.month_week)}</select></label><label class="field">Weekday<select name="month_weekday">${options(WEEKDAYS.map((d, i) => [i + 1, d]), r.weekday)}</select></label></div></fieldset>
-<label class="task"><input type="checkbox" name="active" ${r.active ? 'checked' : ''}><span>Active</span></label>`,
+<fieldset data-for="month"><legend>Monthly Schedule</legend>
+${by('date', 'Specific Date', `<label class="field">Day of Month<select name="month_day">${options(Array.from({ length: 31 }, (_, i) => [i + 1, i < 28 ? i + 1 : `${i + 1} (or last day of the month)`]), r.month_day)}</select></label>`)}
+${by('week', 'Week + Day', `<div class="pair"><label class="field">Week<select name="month_week">${options([1, 2, 3, 4, -1].map(w => [w, WEEKS[w]]), r.month_week)}</select></label><label class="field">Day<select name="month_weekday">${options(WEEKDAYS.map((d, i) => [i + 1, d]), r.weekday)}</select></label></div>`)}</fieldset>`,
   `<button class="main">Save</button>${isNew ? '' : '<button type="button" data-do="duplicate">Duplicate</button><button type="button" class="danger" data-do="delete">Delete</button>'}`,
   async data => {
     const name = clean(data.get('name')), category = data.get('category'), monthly = category === 'monthly', byDate = data.get('by') === 'date';
-    if (!name) return 'Type a name.';
-    const base = { location_id: locationId, name, category, weekday: null, month_day: null, month_week: null, active: data.has('active') };
+    if (!name) return 'Type a task title.';
+    const base = { location_id: locationId, name, category, kind: data.get('kind'), task_time: data.get('time') || null, weekday: null, month_day: null, month_week: null, active: data.has('active') };
     let rows;
     if (monthly) rows = [{ ...base, id: isNew ? idFor('month') : r.id, ...(byDate ? { month_day: +data.get('month_day') } : { month_week: +data.get('month_week'), weekday: +data.get('month_weekday') }) }];
     else rows = data.getAll('weekday').map(d => ({ ...base, id: isNew ? idFor(d) : r.id, weekday: +d }));
@@ -133,11 +154,13 @@ function reminderDialog(locationId, r, isNew) {
     if (!confirm(`Delete "${r.name}" (${describe(r)})? This is for all operators and cannot be undone.`)) return ' ';
     await store.remove('reminders', r.id);
   });
-  const sort = () => {
+  const sort = e => {
     const f = dialog.querySelector('form'), monthly = f.category.value === 'monthly';
     f.querySelector('[data-for=week]').hidden = monthly;
     f.querySelector('[data-for=month]').hidden = !monthly;
-    f.querySelectorAll('[data-by]').forEach(x => { x.hidden = x.dataset.by !== f.by.value; });
+    // Changing a field in a box also chooses that box
+    if (e?.target.name === 'month_day') f.by.value = 'date';
+    if (/^month_week/.test(e?.target.name)) f.by.value = 'week';
   };
   dialog.querySelector('form').onchange = sort;
   sort();
@@ -146,44 +169,52 @@ function reminderDialog(locationId, r, isNew) {
 
 // Protected reminders can be read and duplicated, not changed
 function protectedDialog(r) {
-  open(esc(r.name), `<p>${CATEGORIES[r.category]} · ${describe(r)}</p><p>Protected. It cannot be changed or deleted here.</p>`, '<button type="button" data-do="duplicate">Duplicate</button>', () => {},
+  open(esc(r.name), `<p>${[CATEGORIES[r.category], describe(r), KINDS[r.kind], hhmm(r)].filter(Boolean).join(' · ')}</p><p>Protected. It cannot be changed or deleted here.</p>`, '<button type="button" data-do="duplicate">Duplicate</button>', () => {},
     async () => { reminderDialog(r.location_id, r, true); return ' '; });
 }
 
-function copyDialog(to) {
-  const others = store.locations().filter(l => l.id !== to.id);
-  let plan;
-  open(`Copy to ${esc(to.name)}`, `<label class="field">From<select name="from">${options(others.map(l => [l.id, l.name]))}</select></label>
+function copyDialog(here) {
+  const all = store.locations();
+  let plans;
+  open('Copy Schedule', `<label class="field">Copy From<span class="pin">${icon('pin')}<select name="from">${options(all.map(l => [l.id, l.name]), here.id)}</select></span></label>
+<fieldset class="box"><legend>Copy To</legend>${all.map(l => `<label class="to"><input type="checkbox" name="to" value="${l.id}"><span>${esc(l.name)}</span></label>`).join('')}</fieldset>
 <label class="field">What<select name="part">${options([['all', 'Everything'], ...WEEKDAYS.map((d, i) => [i + 1, `${d} only`]), ['monthly', 'Monthly only']])}</select></label><p id="plan" role="status"></p>`,
-  '<button class="main">Copy</button>', async () => {
-    if (!plan.add.length) return 'Nothing to copy.';
-    await store.save('reminders', plan.add);
+  '<button class="main">Copy Schedule</button>', async () => {
+    if (!plans.length) return 'Choose a location to copy to.';
+    const rows = plans.flatMap(p => p.add), overlap = plans.filter(p => p.skipped);
+    if (!rows.length) return 'Nothing to copy. These reminders are already there.';
+    if (overlap.length && !confirm(`Already there:\n${overlap.map(p => `${p.name}: ${plural(p.skipped, 'reminder')}`).join('\n')}\n\nThese stay as they are. Add the other ${rows.length}?`)) return ' ';
+    await store.save('reminders', rows);
   });
   const form = dialog.querySelector('form'), count = () => {
-    plan = copyPlan(store.reminders(), form.from.value, to.id, form.part.value);
-    $('#plan').textContent = `${plural(plan.add.length, 'reminder')} will be added.${plan.skipped ? ` ${plan.skipped} already here, not copied.` : ''} Nothing is replaced.`;
+    const from = form.from.value;
+    form.querySelectorAll('[name=to]').forEach(x => { x.disabled = x.value === from; if (x.disabled) x.checked = false; });
+    plans = [...form.querySelectorAll('[name=to]:checked')].map(x => ({ name: all.find(l => l.id === x.value).name, ...copyPlan(store.reminders(), from, x.value, form.part.value) }));
+    $('#plan').innerHTML = plans.map(p => `${esc(p.name)}: ${p.add.length} to add${p.skipped ? `, ${p.skipped} already there` : ''}`).join('<br>');
   };
   form.onchange = count;
   count();
 }
 
 // ---------- Events ----------
-document.addEventListener('change', e => { const id = e.target.dataset.tick; if (id) store.setTick(id, e.target.checked); });
+document.addEventListener('change', e => { const id = e.target.dataset.tick; if (id) store.setTick(id, e.target.checked);
+  if (e.target.id === 'where') location.hash = `${e.target.value}/edit/${route().tab}`; });
 document.addEventListener('submit', e => { e.preventDefault(); const data = new FormData(e.target); work(() => submit(data)); });
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-do]');
   if (!b) return;
-  const { do: what, id, day } = b.dataset, { l } = route();
+  const { do: what, id, day, category = 'daily', by } = b.dataset, { l } = route();
   if (what === 'close') return dialog.close();
   if (what === 'every') return dialog.querySelectorAll('[name=weekday]').forEach(x => { x.checked = true; });
   if (dialog.open) return what === 'duplicate' ? press(what) : work(() => press(what));
+  if (what === 'day') { ahead = Math.max(0, ahead + +by); return render(); }
   if (what === 'location') return locationDialog(store.locations().find(x => x.id === id));
   if (what === 'copy') return copyDialog(l);
-  if (what === 'add') return reminderDialog(l.id, { name: '', active: true, ...(day === 'monthly' ? { category: 'monthly', month_day: 1 } : { category: 'daily', weekday: +day }) }, true);
+  if (what === 'add') return reminderDialog(l.id, { name: '', active: true, category, kind: 'operation', month_day: 1, weekday: +day }, true);
   const r = store.reminders().find(x => x.id === id);
   return r.protected ? protectedDialog(r) : reminderDialog(l.id, r, false);
 });
-addEventListener('hashchange', () => { if (dialog.open) dialog.close(); render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { if (dialog.open) dialog.close(); ahead = 0; render(); scrollTo(0, 0); });
 addEventListener('online', () => store.sync());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); store.sync(); } });
 // Brings in the ticks of other phones, and the new list at 07:00

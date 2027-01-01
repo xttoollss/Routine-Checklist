@@ -44,7 +44,7 @@ async function connect() {
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 
 export function explain(e) {
-  if (e.code === 'PGRST205' || e.code === '42P01') return 'The database is not set up yet. Run supabase-schema.sql in Supabase.';
+  if (['PGRST205', 'PGRST204', '42P01', '42703'].includes(e.code)) return 'The database is not up to date. Run supabase-schema.sql in Supabase.';
   if (e.code === '23505') return 'This name is already used.';
   if (e.code === '23503') return 'This location was deleted on another phone.';
   if (e.code === '42501') return 'This is protected, or this login has no access.';
@@ -75,7 +75,7 @@ async function once() {
     // shortcut: Supabase returns at most 1000 rows, page the reminders if the schedule gets that large
     const [l, r, t] = (await Promise.all([
       db.from('rc_locations').select('id,name').order('created_at'),
-      db.from('rc_reminders').select('id,location_id,name,category,weekday,month_day,month_week,active,protected').order('created_at'),
+      db.from('rc_reminders').select('id,location_id,name,category,kind,task_time,weekday,month_day,month_week,active,protected').order('created_at'),
       db.from('rc_ticks').select('reminder_id').eq('day', day),
     ])).map(ok);
     copy = { locations: l, reminders: r, day, ticks: t.map(x => x.reminder_id) };

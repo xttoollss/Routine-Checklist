@@ -11,7 +11,10 @@ A shared reminder list per location. Approved by the owner in chat on 2027-01-01
 - **Schedule:** one reminder has one schedule. Adding with several weekdays selected creates one reminder per day.
 - **Monthly:** a date (a date past the end of the month falls on its last day) or a week and weekday (first to fourth, or last).
 - **Empty weekdays** give a warning. They do not block saving.
-- **Copy schedule** never changes or overwrites. Reminders that already exist at the destination are skipped, and the numbers are shown first.
+- **Look:** follows the owner's UI sketch of 2027-01-01. The Report tab in the sketch is left out, because no history is kept.
+- **Category** (Operation, Maintenance, Compliance) and **time** are labels. The time only sorts the list, it does not send an alert.
+- **Other dates:** the arrows show the list of later days, read only. Earlier days are not shown, because their ticks are not kept.
+- **Copy schedule** goes to one or more locations. It never changes or overwrites. Reminders that already exist at the destination are skipped, and the numbers are shown first.
 - **Protected reminders** (`protected = true`) are locked by database policies. They are added in the Supabase SQL editor only. A location that holds one cannot be deleted.
 - **Start:** two empty locations, Terminal 1 and Terminal 2. Operators can rename, add and delete.
 - **Offline:** the last list opens, and ticks wait on the phone until internet returns. Ticks that wait past 07:00 are dropped. Schedule edits need internet.
