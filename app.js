@@ -19,6 +19,8 @@ const bar = (title, href, label) => `<header><a class="back" href="${href}" aria
 
 // ---------- Screens ----------
 let ahead = 0; // days after today, set by the arrows
+let showDone = false; // the Completed list is open
+let hold = 0; // a ticked row stays in place until this time, so the next tap cannot hit a row that moved
 const viewed = () => new Date(Date.parse(today()) + ahead * 864e5).toISOString().slice(0, 10);
 const dateText = day => new Date(day).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
 // Between midnight and 07:00 the list is still the one of the day before
@@ -43,13 +45,14 @@ ${store.loaded() ? `<ul class="cards">${cards}<li><button id="new-l" class="card
 function checklist(l) {
   const day = viewed(), ticks = ahead ? new Set() : store.ticks(), list = inLocation(l.id).filter(r => due(r, day)).sort(byTime);
   const done = list.filter(r => ticks.has(r.id)).length, p = percent(done, list.length);
-  const rows = list.map(r => `<label class="task"><input id="t-${r.id}" type="checkbox" data-tick="${r.id}" ${ticks.has(r.id) ? 'checked' : ''} ${ahead ? 'disabled' : ''}><span><b>${esc(r.name)}</b>
-<small><em>${CATEGORIES[r.category]}</em>${KINDS[r.kind] ?? ''}${hhmm(r) ? `<span>${icon('clock')}${hhmm(r)}</span>` : ''}</small></span></label>`).join('');
+  const rows = on => `<ul class="lines">${list.filter(r => ticks.has(r.id) === on).map(r => `<li><label class="task"><input id="t-${r.id}" type="checkbox" data-tick="${r.id}" ${on ? 'checked' : ''} ${ahead ? 'disabled' : ''}><b>${esc(r.name)}</b><small>${
+    [hhmm(r), CATEGORIES[r.category]].filter(Boolean).join(' · ')}</small></label></li>`).join('')}</ul>`;
   return `${bar('<p>Routine Checklist</p>', '#', 'Locations')}
 <div class="hero" ${photo(photosFor(store.locations()).get(l.id).top)}>${icon('pin')}<div><h1>${esc(l.name)}</h1><p>Daily Routine Checklist</p></div></div>
 <div class="days"><button id="prev" data-do="day" data-by="-1" aria-label="Previous day" ${ahead ? '' : 'disabled'}>${icon('prev')}</button><p class="pill">${dateText(day)}</p><button id="next" data-do="day" data-by="1" aria-label="Next day">${icon('next')}</button></div>
 ${ahead ? '<p class="note">Coming day. Tasks can be ticked from 07:00 on that day.</p>' : nightNote()}
-${list.length ? `<div class="sum"><div class="ring" style="--p:${p}%"><b>${p}%</b></div><p><b>${done} / ${list.length}</b>Completed</p><p><b>${list.length - done}</b>Pending</p></div>${rows}`
+${list.length ? `<p class="meter sum"><i><i style="width:${p}%"></i></i><span><b>${done} / ${list.length}</b> done · ${list.length - done} pending</span></p>${done < list.length ? rows(false) : ''}${
+      done ? `<details id="done" ${showDone ? 'open' : ''}><summary id="done-s">${icon('next')}Completed (${done})</summary>${rows(true)}</details>` : ''}`
     : `<p class="empty">No task for ${WEEKDAYS[weekdayOf(day) - 1]}. Tap + to add one.</p>`}
 <a id="edit" class="text" href="#${l.id}/edit">Edit schedule</a>
 <button id="fab" data-do="add" data-day="${weekdayOf(day)}" aria-label="Add reminder">${icon('plus')}</button>`;
@@ -76,11 +79,13 @@ ${add()}
 const route = () => { const [id, edit, tab, day] = location.hash.slice(1).split('/'); return { l: store.locations().find(l => l.id === id), edit, tab: CATEGORIES[tab] ? tab : 'daily', day: +day }; };
 let shown = '';
 function render() {
+  if (Date.now() < hold) return;
   const { l, edit, tab, day } = route(), html = l ? edit ? schedule(l, tab, WEEKDAYS[day - 1] && day) : checklist(l) : home();
   if (html !== shown) {
     const focus = document.activeElement?.id;
     $('#app').innerHTML = shown = html;
-    if (focus && !$('#dialog').open) document.getElementById(focus)?.focus({ preventScroll: true });
+    const el = focus && !$('#dialog').open && document.getElementById(focus);
+    if (el) (el.closest('details:not([open])')?.firstElementChild ?? el).focus({ preventScroll: true });
   }
   const n = store.waitingCount(), off = store.problem === 'offline';
   const text = off ? n ? `Offline. ${plural(n, 'change')} will be sent when internet returns.` : store.loaded() ? 'Offline. This is the last list on this phone.' : 'Cannot connect. Check your internet connection.'
@@ -199,8 +204,9 @@ function copyDialog(here) {
 }
 
 // ---------- Events ----------
-document.addEventListener('change', e => { const id = e.target.dataset.tick; if (id) store.setTick(id, e.target.checked);
+document.addEventListener('change', e => { const id = e.target.dataset.tick; if (id) { hold = Date.now() + 700; setTimeout(render, 750); store.setTick(id, e.target.checked); }
   if (e.target.id === 'where') location.hash = `${e.target.value}/edit/${route().tab}`; });
+document.addEventListener('toggle', e => { if (e.target.id === 'done') showDone = e.target.open; }, true);
 document.addEventListener('submit', e => { e.preventDefault(); const data = new FormData(e.target); work(() => submit(data)); });
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-do]');
@@ -209,14 +215,14 @@ document.addEventListener('click', e => {
   if (what === 'close') return dialog.close();
   if (what === 'every') return dialog.querySelectorAll('[name=weekday]').forEach(x => { x.checked = true; });
   if (dialog.open) return what === 'duplicate' ? press(what) : work(() => press(what));
-  if (what === 'day') { ahead = Math.max(0, ahead + +by); return render(); }
+  if (what === 'day') { ahead = Math.max(0, ahead + +by); hold = 0; return render(); }
   if (what === 'location') return locationDialog(store.locations().find(x => x.id === id));
   if (what === 'copy') return copyDialog(l);
   if (what === 'add') return reminderDialog(l.id, { name: '', active: true, category, kind: 'operation', month_day: 1, weekday: +day }, true);
   const r = store.reminders().find(x => x.id === id);
   return r.protected ? protectedDialog(r) : reminderDialog(l.id, r, false);
 });
-addEventListener('hashchange', () => { if (dialog.open) dialog.close(); ahead = 0; render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { if (dialog.open) dialog.close(); ahead = hold = 0; showDone = false; render(); scrollTo(0, 0); });
 addEventListener('online', () => store.sync());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); store.sync(); } });
 // Brings in the ticks of other phones, and the new list at 07:00
