@@ -38,7 +38,7 @@ nav{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-ar
 nav a{display:grid;justify-items:center;align-content:center;gap:3px;flex:1;min-height:64px;font-size:14px}nav .i{stroke:var(--mut)}nav [aria-current]{color:var(--ac);font-weight:600}nav [aria-current] .i{stroke:var(--ac)}
 
 .sum{gap:12px;margin:0 2px 12px;font-size:14px}
-.task{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 14px 6px 12px}.task b{flex:1;min-width:0;font-weight:500;line-height:1.25}.task small{flex:none;font-size:13px}
+.task{display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 14px 6px 12px}.task{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.task input:disabled{pointer-events:none}.task b{flex:1;min-width:0;font-weight:500;line-height:1.25}.task small{flex:none;font-size:13px}
 summary{display:flex;align-items:center;gap:8px;width:max-content;min-height:48px;padding-right:12px;color:var(--mut);font-size:15px;cursor:pointer;list-style:none}summary::-webkit-details-marker{display:none}summary .i{width:18px;height:18px}[open]>summary .i{transform:rotate(90deg)}details b{color:var(--mut)}
 input[type=checkbox]:not([role=switch],.chip input){appearance:none;flex:none;display:grid;place-items:center;width:36px;height:36px;margin:0;border:2px solid var(--ln);border-radius:8px;background:var(--field);cursor:pointer}
 input[type=checkbox]:not([role=switch],.chip input):checked{border-color:var(--ac);background:var(--ac)}
@@ -71,5 +71,5 @@ fieldset{display:flex;flex-wrap:wrap;gap:8px;min-width:0;margin:0 0 16px;padding
 .switch{display:flex;align-items:center;gap:12px;min-height:48px;margin-bottom:12px;font-size:15px}.switch input{appearance:none;width:50px;height:28px;margin:0;border-radius:14px;background:#23445c;cursor:pointer}
 .switch input::before{content:"";display:block;width:22px;height:22px;margin:3px;border-radius:50%;background:var(--ink);transition:transform .15s}.switch input:checked{background:#0a94a8}.switch input:checked::before{transform:translateX(22px)}
 .state::before{content:"Inactive";color:var(--mut)}:checked+.state::before{content:"Active";color:var(--ink)}
-.error:not(:empty),#plan:not(:empty){margin:0 0 14px}.error{color:var(--bad)}#plan{color:var(--mut)}.buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.error:not(:empty),#plan:not(:empty){margin:0 0 14px}.error{color:var(--bad)}#plan{color:var(--mut)}.buttons{display:grid;grid-template-columns:1fr 1fr;gap:10px}.buttons>:last-child:nth-child(odd){grid-column:1/-1}
 @media(prefers-reduced-motion:reduce){#splash{animation-duration:0s}.switch input::before{transition:none}}

@@ -45,7 +45,7 @@ ${store.loaded() ? `<ul class="cards">${cards}<li><button id="new-l" class="card
 function checklist(l) {
   const day = viewed(), ticks = ahead ? new Set() : store.ticks(), list = inLocation(l.id).filter(r => due(r, day)).sort(byTime);
   const done = list.filter(r => ticks.has(r.id)).length, p = percent(done, list.length);
-  const rows = on => `<ul class="lines">${list.filter(r => ticks.has(r.id) === on).map(r => `<li><label class="task"><input id="t-${r.id}" type="checkbox" data-tick="${r.id}" ${on ? 'checked' : ''} ${ahead ? 'disabled' : ''}><b>${esc(r.name)}</b><small>${
+  const rows = on => `<ul class="lines">${list.filter(r => ticks.has(r.id) === on).map(r => `<li><label class="task" data-task="${r.id}"><input id="t-${r.id}" type="checkbox" data-tick="${r.id}" ${on ? 'checked' : ''} ${ahead ? 'disabled' : ''}><b>${esc(r.name)}</b><small>${
     [hhmm(r), CATEGORIES[r.category]].filter(Boolean).join(' · ')}</small></label></li>`).join('')}</ul>`;
   return `${bar('<p>Routine Checklist</p>', '#', 'Locations')}
 <div class="hero" ${photo(photosFor(store.locations()).get(l.id).top)}>${icon('pin')}<div><h1>${esc(l.name)}</h1><p>Daily Routine Checklist</p></div></div>
@@ -158,8 +158,7 @@ ${by('week', 'Week + Day', `<div class="pair"><label class="field">Week<select n
   },
   async what => {
     if (what === 'duplicate') { reminderDialog(locationId, r, true); return ' '; }
-    if (!confirm(`Delete "${r.name}" (${describe(r)})? This is for all operators and cannot be undone.`)) return ' ';
-    await store.remove('reminders', r.id);
+    return removeReminder(r);
   });
   const sort = e => {
     const f = dialog.querySelector('form'), monthly = f.category.value === 'monthly';
@@ -172,6 +171,20 @@ ${by('week', 'Week + Day', `<div class="pair"><label class="field">Week<select n
   dialog.querySelector('form').onchange = sort;
   sort();
   if (isNew) dialog.querySelector('input').focus();
+}
+
+async function removeReminder(r) {
+  if (!confirm(`Delete "${r.name}" (${describe(r)})? This is for all operators and cannot be undone.`)) return ' ';
+  await store.remove('reminders', r.id);
+}
+
+// Opened by holding a task on the list
+function taskMenu(id) {
+  const r = store.reminders().find(x => x.id === id);
+  if (!r || dialog.open) return;
+  if (r.protected) return protectedDialog(r);
+  open(esc(r.name), `<p class="note">${r.category === 'monthly' ? describe(r) : `${describe(r)} task only. Other days stay the same.`}</p>`, '<button type="button" class="main" data-do="edit">Edit</button><button type="button" class="danger" data-do="delete">Delete</button>', () => {},
+    async what => { if (what === 'delete') return removeReminder(r); reminderDialog(r.location_id, r, false); return ' '; });
 }
 
 // Protected reminders can be read and duplicated, not changed
@@ -206,6 +219,17 @@ function copyDialog(here) {
 // ---------- Events ----------
 document.addEventListener('change', e => { const id = e.target.dataset.tick; if (id) { hold = Date.now() + 700; setTimeout(render, 750); store.setTick(id, e.target.checked); }
   if (e.target.id === 'where') location.hash = `${e.target.value}/edit/${route().tab}`; });
+let timer, held = false, from; // held: the finger that opened the menu must not also tick the task
+const taskAt = e => e.target.closest?.('[data-task]')?.dataset.task;
+document.addEventListener('pointerdown', e => {
+  held = false; from = e; clearTimeout(timer);
+  const id = taskAt(e);
+  if (id && !e.button) timer = setTimeout(() => { held = true; taskMenu(id); }, 500);
+});
+document.addEventListener('pointermove', e => { if (from && Math.hypot(e.clientX - from.clientX, e.clientY - from.clientY) > 10) clearTimeout(timer); });
+for (const end of ['pointerup', 'pointercancel']) document.addEventListener(end, () => clearTimeout(timer));
+document.addEventListener('contextmenu', e => { const id = taskAt(e); if (!id) return; e.preventDefault(); clearTimeout(timer); held = e.pointerType === 'touch'; taskMenu(id); });
+document.addEventListener('click', e => { if (held) { held = false; e.preventDefault(); e.stopPropagation(); } }, true);
 document.addEventListener('toggle', e => { if (e.target.id === 'done') showDone = e.target.open; }, true);
 document.addEventListener('submit', e => { e.preventDefault(); const data = new FormData(e.target); work(() => submit(data)); });
 document.addEventListener('click', e => {
