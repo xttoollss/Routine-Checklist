@@ -105,24 +105,24 @@ as $$ begin
   return case when found then 'ok' else 'no pin' end;
 end $$;
 
--- After 5 wrong PINs each new try must wait 5 minutes
+-- After 5 wrong PINs each new try must wait 5 minutes. Supabase refuses an UPDATE without WHERE from the app.
 create or replace function public.rc_unlock(pin text) returns text language plpgsql security definer set search_path = ''
 as $$ declare s public.rc_state; begin
   if public.is_member() is not true then raise insufficient_privilege; end if;
   select * into s from public.rc_state for update;
   if s.wait_until > clock_timestamp() then return 'wait'; end if;
   if s.pin_hash = extensions.crypt(pin, s.pin_hash) then
-    update public.rc_state set locked = false, fails = 0, wait_until = null;
+    update public.rc_state set locked = false, fails = 0, wait_until = null where id;
     return 'ok';
   end if;
-  update public.rc_state set fails = s.fails + 1, wait_until = case when s.fails >= 4 then clock_timestamp() + interval '5 minutes' end;
+  update public.rc_state set fails = s.fails + 1, wait_until = case when s.fails >= 4 then clock_timestamp() + interval '5 minutes' end where id;
   return 'wrong';
 end $$;
 
 create or replace function public.rc_set_pin(pin text) returns text language plpgsql security definer set search_path = ''
 as $$ begin
   if pin !~ '^[0-9]{6,8}$' then raise exception 'The PIN must be 6 to 8 digits.'; end if;
-  update public.rc_state set pin_hash = extensions.crypt(pin, extensions.gen_salt('bf')), fails = 0, wait_until = null;
+  update public.rc_state set pin_hash = extensions.crypt(pin, extensions.gen_salt('bf')), fails = 0, wait_until = null where id;
   return 'PIN saved';
 end $$;
 revoke execute on function public.rc_set_pin(text) from public, anon, authenticated;
