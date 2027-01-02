@@ -80,6 +80,66 @@ create policy rc_read on public.rc_ticks for select to authenticated using((sele
 create policy rc_add on public.rc_ticks for insert to authenticated with check((select public.is_member()) and day = (select public.rc_today()));
 create policy rc_delete on public.rc_ticks for delete to authenticated using((select public.is_member()));
 
+-- ---------- Schedule lock ----------
+-- One lock for all locations and reminders. Ticks are not locked.
+-- Set or change the PIN here in the SQL editor: select public.rc_set_pin('your PIN'); Never write the PIN in this file.
+create extension if not exists pgcrypto with schema extensions;
+create table if not exists public.rc_state(
+  id boolean primary key default true check(id),
+  locked boolean not null default false,
+  pin_hash text,
+  fails int not null default 0,
+  wait_until timestamptz);
+insert into public.rc_state default values on conflict do nothing;
+-- No policy and no grant: the app reaches this table only through the functions below
+alter table public.rc_state enable row level security;
+revoke all on public.rc_state from anon, authenticated;
+
+create or replace function public.rc_locked() returns boolean language sql stable security definer set search_path = ''
+as $$ select public.is_member() and (select locked from public.rc_state) $$;
+
+create or replace function public.rc_lock() returns text language plpgsql security definer set search_path = ''
+as $$ begin
+  if public.is_member() is not true then raise insufficient_privilege; end if;
+  update public.rc_state set locked = true where pin_hash is not null;
+  return case when found then 'ok' else 'no pin' end;
+end $$;
+
+-- After 5 wrong PINs each new try must wait 5 minutes
+create or replace function public.rc_unlock(pin text) returns text language plpgsql security definer set search_path = ''
+as $$ declare s public.rc_state; begin
+  if public.is_member() is not true then raise insufficient_privilege; end if;
+  select * into s from public.rc_state for update;
+  if s.wait_until > clock_timestamp() then return 'wait'; end if;
+  if s.pin_hash = extensions.crypt(pin, s.pin_hash) then
+    update public.rc_state set locked = false, fails = 0, wait_until = null;
+    return 'ok';
+  end if;
+  update public.rc_state set fails = s.fails + 1, wait_until = case when s.fails >= 4 then clock_timestamp() + interval '5 minutes' end;
+  return 'wrong';
+end $$;
+
+create or replace function public.rc_set_pin(pin text) returns text language plpgsql security definer set search_path = ''
+as $$ begin
+  if pin !~ '^[0-9]{6,8}$' then raise exception 'The PIN must be 6 to 8 digits.'; end if;
+  update public.rc_state set pin_hash = extensions.crypt(pin, extensions.gen_salt('bf')), fails = 0, wait_until = null;
+  return 'PIN saved';
+end $$;
+revoke execute on function public.rc_set_pin(text) from public, anon, authenticated;
+revoke execute on function public.rc_locked(), public.rc_lock(), public.rc_unlock(text) from public, anon;
+grant execute on function public.rc_locked(), public.rc_lock(), public.rc_unlock(text) to authenticated;
+
+-- Refuses every change from the app while locked. The SQL editor can still change the schedule.
+create or replace function public.rc_refuse() returns trigger language plpgsql set search_path = ''
+as $$ begin
+  if current_user in ('anon', 'authenticated') and public.rc_locked() then raise exception 'The schedule is locked. Unlock it first.'; end if;
+  return null;
+end $$;
+drop trigger if exists rc_refuse on public.rc_locations;
+drop trigger if exists rc_refuse on public.rc_reminders;
+create trigger rc_refuse before insert or update or delete on public.rc_locations for each statement execute function public.rc_refuse();
+create trigger rc_refuse before insert or update or delete on public.rc_reminders for each statement execute function public.rc_refuse();
+
 -- Two empty locations to start with
 insert into public.rc_locations(name) select v from unnest(array['Terminal 1','Terminal 2']) v
 where not exists(select 1 from public.rc_locations);

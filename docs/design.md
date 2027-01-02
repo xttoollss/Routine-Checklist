@@ -16,6 +16,7 @@ A shared reminder list per location. Approved by the owner in chat on 2027-01-01
 - **Other dates:** the arrows show the list of later days, read only. Earlier days are not shown, because their ticks are not kept.
 - **Copy schedule** goes to one or more locations. It never changes or overwrites. Reminders that already exist at the destination are skipped, and the numbers are shown first.
 - **Protected reminders** (`protected = true`) are locked by database policies. They are added in the Supabase SQL editor only. A location that holds one cannot be deleted.
+- **Lock:** one lock for all locations, next to the date on the first page. Anyone can lock, the PIN unlocks. While locked the database refuses changes to reminders and locations from the app, ticks still work. The PIN is stored as a hash in `rc_state` and is set in the SQL editor only. After 5 wrong PINs each try waits 5 minutes.
 - **Start:** two empty locations, Terminal 1 and Terminal 2. Operators can rename, add and delete.
 - **Offline:** the last list opens, and ticks wait on the phone until internet returns. Ticks that wait past 07:00 are dropped. Schedule edits need internet.
 - **Other phones** see changes within 30 seconds, or when the page is opened again.

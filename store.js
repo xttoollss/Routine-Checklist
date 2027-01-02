@@ -12,6 +12,7 @@ export const onChange = fn => { changed = fn; };
 export const loaded = () => !!copy;
 export const locations = () => copy?.locations ?? [];
 export const reminders = () => copy?.reminders ?? [];
+export const locked = () => !!copy?.locked;
 
 // Waiting ticks: { day, set: { reminderId: true | false } }. Those of an earlier day no longer count.
 const waiting = () => { const w = read(WAITING); return w?.day === today() ? w : { day: today(), set: {} }; };
@@ -44,7 +45,7 @@ async function connect() {
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 
 export function explain(e) {
-  if (['PGRST205', 'PGRST204', '42P01', '42703'].includes(e.code)) return 'The database is not up to date. Run supabase-schema.sql in Supabase.';
+  if (['PGRST202', 'PGRST205', 'PGRST204', '42P01', '42703'].includes(e.code)) return 'The database is not up to date. Run supabase-schema.sql in Supabase.';
   if (e.code === '23505') return 'This name is already used.';
   if (e.code === '23503') return 'This location was deleted on another phone.';
   if (e.code === '42501') return 'This is protected, or this login has no access.';
@@ -73,12 +74,13 @@ async function once() {
     await connect();
     const refused = await sendTicks(), day = today();
     // shortcut: Supabase returns at most 1000 rows, page the reminders if the schedule gets that large
-    const [l, r, t] = (await Promise.all([
+    const [l, r, t, lock] = (await Promise.all([
       db.from('rc_locations').select('id,name').order('created_at'),
       db.from('rc_reminders').select('id,location_id,name,category,kind,task_time,weekday,month_day,month_week,active,protected').order('created_at'),
       db.from('rc_ticks').select('reminder_id').eq('day', day),
+      db.rpc('rc_locked'),
     ])).map(ok);
-    copy = { locations: l, reminders: r, day, ticks: t.map(x => x.reminder_id) };
+    copy = { locations: l, reminders: r, day, ticks: t.map(x => x.reminder_id), locked: lock };
     write(COPY, copy);
     problem = refused;
   } catch (e) {
@@ -108,6 +110,16 @@ function apply(list, rows, gone) {
 export async function save(list, rows) {
   ok(await (await connect()).from(TABLE[list]).upsert(rows));
   apply(list, rows);
+}
+const ANSWERS = { wrong: 'Wrong PIN.', wait: 'Too many wrong PINs. Try again in 5 minutes.', 'no pin': 'No PIN yet. Set it in Supabase first.' };
+// Locks without a PIN, unlocks with one. Returns the reason when it was refused.
+export async function setLock(on, pin) {
+  const answer = ok(await (await connect()).rpc(...on ? ['rc_lock'] : ['rc_unlock', { pin }]));
+  if (answer !== 'ok') return ANSWERS[answer];
+  copy.locked = on;
+  write(COPY, copy);
+  changed();
+  sync();
 }
 export async function remove(list, id) {
   ok(await (await connect()).from(TABLE[list]).delete().eq('id', id));

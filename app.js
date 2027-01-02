@@ -6,6 +6,7 @@ const $ = q => document.querySelector(q);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const clean = s => s.trim().replace(/\s+/g, ' ');
 const inLocation = id => store.reminders().filter(r => r.location_id === id);
+const fixed = r => store.locked() || r.protected;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const options = (list, now) => list.map(([v, t]) => `<option value="${v}" ${String(v) === String(now) ? 'selected' : ''}>${esc(t)}</option>`).join('');
 const ICONS = {
@@ -15,6 +16,9 @@ const ICONS = {
   pin: 'M12 21c5-6 7-8.5 7-11.5a7 7 0 0 0-14 0C5 12.5 7 15 12 21M12 7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5', copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
 };
 const icon = name => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+// The shackle moves with CSS when data-locked changes
+const LOCK = `<svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="steel" x2="1" y2="1"><stop stop-color="#e3eef6"/><stop offset=".45" stop-color="#6f8798"/><stop offset="1" stop-color="#2c4356"/></linearGradient></defs>
+<path class="shackle" pathLength="100" d="M15.5 24v-7a8.5 8.5 0 0 1 17 0v7"/><rect x="9" y="22" width="30" height="21" rx="5" fill="url(#steel)" stroke="#0df0ff" stroke-width="1.6"/><path d="M24 28a3 3 0 0 1 1.7 5.5L26.5 38h-5l.8-4.5A3 3 0 0 1 24 28" fill="#01101f" stroke="#0df0ff"/></svg>`;
 const bar = (title, href, label) => `<header><a class="back" href="${href}" aria-label="${esc(label)}">${icon('back')}</a>${title}</header>`;
 
 // ---------- Screens ----------
@@ -37,8 +41,8 @@ function home() {
   }).join('');
   return `${bar('<p>Routine Checklist</p>', '../TermXmaster/#open', 'Main Menu')}
 <div class="hero main-hero" ${photo('home')}>${icon('list')}<div><h1>Routine Checklist</h1><p>Operations · Maintenance · Compliance</p></div></div>
-<p class="pill">${icon('date')}${dateText(day)}</p>${nightNote()}
-${store.loaded() ? `<ul class="cards">${cards}<li><button id="new-l" class="card add" data-do="location">${icon('plus')}<b>Add Location</b></button></li></ul>` : ''}
+<div class="days main-days"><p class="pill">${icon('date')}${dateText(day)}</p>${store.loaded() ? `<button id="lock" data-do="lock">${LOCK}</button>` : ''}</div>${nightNote()}
+${store.loaded() ? `<ul class="cards">${cards}${store.locked() ? '' : `<li><button id="new-l" class="card add" data-do="location">${icon('plus')}<b>Add Location</b></button></li>`}</ul>` : ''}
 <nav><a href="#" aria-current="page">${icon('list')}Checklist</a>${first ? `<a id="template" href="#${first.id}/edit">${icon('layers')}Template</a>` : ''}</nav>`;
 }
 
@@ -53,9 +57,9 @@ function checklist(l) {
 ${ahead ? '<p class="note">Coming day. Tasks can be ticked from 07:00 on that day.</p>' : nightNote()}
 ${list.length ? `<p class="meter sum"><i><i style="width:${p}%"></i></i><span><b>${done} / ${list.length}</b> done · ${list.length - done} pending</span></p>${done < list.length ? rows(false) : ''}${
       done ? `<details id="done" ${showDone ? 'open' : ''}><summary id="done-s">${icon('next')}Completed (${done})</summary>${rows(true)}</details>` : ''}`
-    : `<p class="empty">No task for ${WEEKDAYS[weekdayOf(day) - 1]}. Tap + to add one.</p>`}
-<a id="edit" class="text" href="#${l.id}/edit">Edit schedule</a>
-<button id="fab" data-do="add" data-day="${weekdayOf(day)}" aria-label="Add reminder">${icon('plus')}</button>`;
+    : `<p class="empty">No task for ${WEEKDAYS[weekdayOf(day) - 1]}.${store.locked() ? '' : ' Tap + to add one.'}</p>`}
+<a id="edit" class="text" href="#${l.id}/edit">${store.locked() ? 'View' : 'Edit'} schedule</a>
+${store.locked() ? '' : `<button id="fab" data-do="add" data-day="${weekdayOf(day)}" aria-label="Add reminder">${icon('plus')}</button>`}`;
 }
 
 const reminderRow = r => `<li><button id="r-${r.id}" class="line ${r.active ? '' : 'off'}" data-do="edit" data-id="${r.id}"><span><b>${esc(r.name)}</b><small>${
@@ -63,7 +67,7 @@ const reminderRow = r => `<li><button id="r-${r.id}" class="line ${r.active ? ''
 
 function schedule(l, tab, day) {
   const all = inLocation(l.id), mine = all.filter(r => r.category === tab).sort(byTime), empty = emptyDays(all), on = d => mine.filter(r => r.weekday === d);
-  const add = d => `<button id="add" class="big" data-do="add" data-category="${tab}" data-day="${d ?? ''}">${icon('plus')}Add Reminder</button>`;
+  const add = d => store.locked() ? '<p class="note">Locked. Unlock on the first page to make changes.</p>' : `<button id="add" class="big" data-do="add" data-category="${tab}" data-day="${d ?? ''}">${icon('plus')}Add Reminder</button>`;
   const lines = rows => rows.length ? `<ul class="lines">${rows.map(reminderRow).join('')}</ul>` : '<p class="empty">No reminder here yet.</p>';
   if (day) return `${bar(`<h1>${WEEKDAYS[day - 1]}</h1>`, `#${l.id}/edit/${tab}`, 'Schedule')}<p class="note">${esc(l.name)} · ${CATEGORIES[tab]}</p>${lines(on(day))}${add(day)}`;
   return `${bar('<h1>Schedule Management</h1>', '#', 'Locations')}
@@ -73,11 +77,11 @@ ${tab === 'monthly' ? lines(mine) : `<ul class="lines">${WEEKDAYS.map((d, i) => 
     return `<li><a id="d-${i + 1}" class="line" href="#${l.id}/edit/${tab}/${i + 1}">${icon('date')}<span><b>${d}</b></span><span class="${empty.includes(d) ? 'warn' : ''}">${empty.includes(d) ? 'No task' : plural(n, 'Task')}</span>${icon('next')}</a></li>`; }).join('')}</ul>`}
 ${tab !== 'monthly' && empty.length ? `<p class="note">${plural(empty.length, 'day')} without a daily or weekly task</p>` : ''}
 ${add()}
-<div class="tools">${store.locations().length > 1 ? `<button id="copy" data-do="copy">${icon('copy')}Copy Schedule</button>` : ''}<button id="rename" data-do="location" data-id="${l.id}">Edit Location</button></div>`;
+${store.locked() ? '' : `<div class="tools">${store.locations().length > 1 ? `<button id="copy" data-do="copy">${icon('copy')}Copy Schedule</button>` : ''}<button id="rename" data-do="location" data-id="${l.id}">Edit Location</button></div>`}`;
 }
 
 const route = () => { const [id, edit, tab, day] = location.hash.slice(1).split('/'); return { l: store.locations().find(l => l.id === id), edit, tab: CATEGORIES[tab] ? tab : 'daily', day: +day }; };
-let shown = '';
+let shown = '', lockShown;
 function render() {
   if (Date.now() < hold) return;
   const { l, edit, tab, day } = route(), html = l ? edit ? schedule(l, tab, WEEKDAYS[day - 1] && day) : checklist(l) : home();
@@ -86,6 +90,14 @@ function render() {
     $('#app').innerHTML = shown = html;
     const el = focus && !$('#dialog').open && document.getElementById(focus);
     if (el) (el.closest('details:not([open])')?.firstElementChild ?? el).focus({ preventScroll: true });
+  }
+  const lock = $('#lock'), now = store.locked();
+  if (lock) {
+    // A new button starts in the old state, so the shackle is seen moving
+    lock.dataset.locked = lockShown ?? now;
+    lock.getBoundingClientRect();
+    lock.dataset.locked = lockShown = now;
+    lock.setAttribute('aria-label', now ? 'Schedule is locked. Unlock' : 'Schedule is unlocked. Lock');
   }
   const n = store.waitingCount(), off = store.problem === 'offline';
   const text = off ? n ? `Offline. ${plural(n, 'change')} will be sent when internet returns.` : store.loaded() ? 'Offline. This is the last list on this phone.' : 'Cannot connect. Check your internet connection.'
@@ -197,15 +209,23 @@ async function removeReminder(r) {
 function taskMenu(id) {
   const r = store.reminders().find(x => x.id === id);
   if (!r || dialog.open) return;
-  if (r.protected) return protectedDialog(r);
+  if (fixed(r)) return protectedDialog(r);
   open(esc(r.name), `<p class="note">${which(r)}</p>`, '<button type="button" class="main" data-do="edit">Edit</button><button type="button" class="danger" data-do="delete">Delete</button>', () => {},
     async what => { if (what === 'delete') return removeReminder(r); reminderDialog(r.location_id, r, false); return ' '; });
 }
 
-// Protected reminders can be read and duplicated, not changed
+// Protected reminders can be read and duplicated, not changed. While the schedule is locked they can only be read.
 function protectedDialog(r) {
-  open(esc(r.name), `<p>${[CATEGORIES[r.category], describe(r), KINDS[r.kind], hhmm(r)].filter(Boolean).join(' · ')}</p><p>Protected. It cannot be changed or deleted here.</p>`, '<button type="button" data-do="duplicate">Duplicate</button>', () => {},
+  open(esc(r.name), `<p>${[CATEGORIES[r.category], describe(r), KINDS[r.kind], hhmm(r)].filter(Boolean).join(' · ')}</p><p>${store.locked() ? 'The schedule is locked.' : 'Protected.'} It cannot be changed or deleted here.</p>`, store.locked() ? '' : '<button type="button" data-do="duplicate">Duplicate</button>', () => {},
     async () => { reminderDialog(r.location_id, r, true); return ' '; });
+}
+
+function lockDialog() {
+  if (!store.locked()) return open('Lock schedule?', '<p>Nobody can add, change or delete reminders and locations until it is unlocked. Tasks can still be ticked.</p><p class="note">The PIN is needed to unlock.</p>',
+    '<button class="main">Lock</button>', () => store.setLock(true));
+  open('Unlock schedule', '<label class="field">PIN<input type="password" name="pin" inputmode="numeric" maxlength="8" autocomplete="off"></label>', '<button class="main">Unlock</button>',
+    data => data.get('pin') ? store.setLock(false, data.get('pin')) : 'Type the PIN.');
+  dialog.querySelector('input').focus();
 }
 
 function copyDialog(here) {
@@ -255,11 +275,12 @@ document.addEventListener('click', e => {
   if (what === 'every') return dialog.querySelectorAll('[name=weekday]').forEach(x => { x.checked = true; });
   if (dialog.open) return what === 'duplicate' ? press(what) : work(() => press(what));
   if (what === 'day') { ahead = Math.max(0, ahead + +by); hold = 0; return render(); }
+  if (what === 'lock') return lockDialog();
   if (what === 'location') return locationDialog(store.locations().find(x => x.id === id));
   if (what === 'copy') return copyDialog(l);
   if (what === 'add') return reminderDialog(l.id, { name: '', active: true, category, kind: 'operation', month_day: 1, weekday: +day }, true);
   const r = store.reminders().find(x => x.id === id);
-  return r.protected ? protectedDialog(r) : reminderDialog(l.id, r, false);
+  return fixed(r) ? protectedDialog(r) : reminderDialog(l.id, r, false);
 });
 addEventListener('hashchange', () => { if (box.open) box.close(); if (dialog.open) dialog.close(); ahead = hold = 0; showDone = false; render(); scrollTo(0, 0); });
 addEventListener('online', () => store.sync());
