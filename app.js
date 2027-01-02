@@ -112,6 +112,20 @@ async function work(job) {
   buttons.forEach(b => { b.disabled = false; });
 }
 
+// Own question box on top of the dialog. True only when the yes button is pressed.
+const box = document.body.appendChild(document.createElement('dialog'));
+box.id = 'ask';
+box.setAttribute('aria-labelledby', 'ask-t');
+const ask = (title, text, yes, look = 'danger') => new Promise(done => {
+  box.innerHTML = `<h2 id="ask-t">${esc(title)}</h2><p>${esc(text)}</p><div class="buttons"><button type="button">Cancel</button><button type="button" class="${look}">${yes}</button></div>`;
+  const [no, ok] = box.querySelectorAll('button');
+  no.onclick = () => box.close();
+  ok.onclick = () => box.close('yes');
+  box.returnValue = '';
+  box.onclose = () => done(box.returnValue === 'yes');
+  box.showModal();
+});
+
 function locationDialog(l) {
   const id = l?.id ?? crypto.randomUUID(), list = l ? inLocation(id) : [], locked = list.some(r => r.protected);
   open(l ? 'Location' : 'New location', `<label class="field">Name<input name="name" maxlength="40" value="${esc(l?.name)}" autocomplete="off"></label>`,
@@ -123,7 +137,7 @@ function locationDialog(l) {
       if (!l) location.hash = `${id}/edit`;
     },
     async () => {
-      if (!confirm(`Delete ${l.name} and its ${plural(list.length, 'reminder')}? This is for all operators and cannot be undone.`)) return ' ';
+      if (!await ask(`Delete ${l.name}?`, `${list.length ? `Its ${plural(list.length, 'reminder')} will be deleted too. ` : ''}This is for all operators and cannot be undone.`, 'Delete')) return ' ';
       await store.remove('locations', id);
       location.hash = '';
     });
@@ -173,8 +187,9 @@ ${by('week', 'Week + Day', `<div class="pair"><label class="field">Week<select n
   if (isNew) dialog.querySelector('input').focus();
 }
 
+const which = r => r.category === 'monthly' ? `${describe(r)}.` : `${describe(r)} task only. Other days stay the same.`;
 async function removeReminder(r) {
-  if (!confirm(`Delete "${r.name}" (${describe(r)})? This is for all operators and cannot be undone.`)) return ' ';
+  if (!await ask(`Delete ${r.name}?`, `${which(r)}\nThis is for all operators and cannot be undone.`, 'Delete')) return ' ';
   await store.remove('reminders', r.id);
 }
 
@@ -183,7 +198,7 @@ function taskMenu(id) {
   const r = store.reminders().find(x => x.id === id);
   if (!r || dialog.open) return;
   if (r.protected) return protectedDialog(r);
-  open(esc(r.name), `<p class="note">${r.category === 'monthly' ? describe(r) : `${describe(r)} task only. Other days stay the same.`}</p>`, '<button type="button" class="main" data-do="edit">Edit</button><button type="button" class="danger" data-do="delete">Delete</button>', () => {},
+  open(esc(r.name), `<p class="note">${which(r)}</p>`, '<button type="button" class="main" data-do="edit">Edit</button><button type="button" class="danger" data-do="delete">Delete</button>', () => {},
     async what => { if (what === 'delete') return removeReminder(r); reminderDialog(r.location_id, r, false); return ' '; });
 }
 
@@ -203,7 +218,7 @@ function copyDialog(here) {
     if (!plans.length) return 'Choose a location to copy to.';
     const rows = plans.flatMap(p => p.add), overlap = plans.filter(p => p.skipped);
     if (!rows.length) return 'Nothing to copy. These reminders are already there.';
-    if (overlap.length && !confirm(`Already there:\n${overlap.map(p => `${p.name}: ${plural(p.skipped, 'reminder')}`).join('\n')}\n\nThese stay as they are. Add the other ${rows.length}?`)) return ' ';
+    if (overlap.length && !await ask('Some are already there', `${overlap.map(p => `${p.name}: ${plural(p.skipped, 'reminder')}`).join('\n')}\nThese stay as they are.`, `Add the other ${rows.length}`, 'main')) return ' ';
     await store.save('reminders', rows);
   });
   const form = dialog.querySelector('form'), count = () => {
@@ -246,7 +261,7 @@ document.addEventListener('click', e => {
   const r = store.reminders().find(x => x.id === id);
   return r.protected ? protectedDialog(r) : reminderDialog(l.id, r, false);
 });
-addEventListener('hashchange', () => { if (dialog.open) dialog.close(); ahead = hold = 0; showDone = false; render(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { if (box.open) box.close(); if (dialog.open) dialog.close(); ahead = hold = 0; showDone = false; render(); scrollTo(0, 0); });
 addEventListener('online', () => store.sync());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); store.sync(); } });
 // Brings in the ticks of other phones, and the new list at 07:00
